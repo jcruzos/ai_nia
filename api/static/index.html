@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI NIA — Avatar 3D & Orquestador Local</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.2.0/lib/three-vrm.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #121826;
+      --panel-2: #192234;
+      --border: #263248;
+      --text: #e5ecf6;
+      --muted: #8fa3bf;
+      --accent: #6366f1;
+      --accent-hover: #7c7ff8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --cyan: #06b6d4;
+      --pink: #ec4899;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      letter-spacing: 0.4px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .pill.standby .dot { background: var(--muted); }
+    .pill.activating .dot, .pill.deactivating .dot { background: var(--amber); }
+    .pill.active .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .pill.listening .dot { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
+    .pill.thinking .dot { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+    .pill.speaking .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    select, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.08s ease, border-color 0.15s ease;
+    }
+    select {
+      background: var(--panel-2);
+      color: var(--text);
+      max-width: 210px;
+    }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-wake {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-wake:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-power-on {
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.45);
+      font-weight: 600;
+    }
+    .btn-power-off {
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+      font-weight: 600;
+    }
+
+    main.workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(320px, 42%) 1fr;
+      gap: 14px;
+      padding: 14px 18px;
+      overflow: hidden;
+    }
+    @media (max-width: 900px) {
+      main.workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: 320px 1fr;
+      }
+    }
+
+    /* Stage 3D VRM */
+    .avatar-panel {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 35%, #1e2942 0%, #0d1220 75%);
+    }
+    .avatar-stage {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .avatar-stage[data-bg="studio"] {
+      background: linear-gradient(160deg, #1b2440 0%, #2a1f3d 50%, #0f172a 100%);
+    }
+    .avatar-stage[data-bg="transparent"] {
+      background: repeating-conic-gradient(#161d2e 0% 25%, #101522 0% 50%) 50% / 18px 18px;
+    }
+    .avatar-stage.dragover {
+      outline: 2px dashed var(--cyan);
+      outline-offset: -8px;
+    }
+    .avatar-hud-top {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .avatar-hud-top > * { pointer-events: auto; }
+    .emotion-badge {
+      background: rgba(11, 15, 25, 0.78);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      color: var(--text);
+      backdrop-filter: blur(6px);
+    }
+    .avatar-hud-bottom {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: rgba(11, 15, 25, 0.78);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      backdrop-filter: blur(6px);
+      z-index: 5;
+    }
+    .btn-vrm {
+      background: rgba(99, 102, 241, 0.2);
+      color: #c7d2fe;
+      border-color: rgba(99, 102, 241, 0.45);
+      font-size: 0.82rem;
+      padding: 5px 10px;
+    }
+
+    /* Chat + Voz */
+    .chat-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      gap: 10px;
+    }
+    .notice, .voice-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .voice-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn-ptt {
+      background: #1f2a44;
+      color: var(--text);
+      border-color: #3a4c73;
+      font-weight: 600;
+    }
+    .btn-ptt.recording {
+      background: rgba(236, 72, 153, 0.22);
+      color: #fbcfe8;
+      border-color: var(--pink);
+      box-shadow: 0 0 10px rgba(236, 72, 153, 0.35);
+    }
+    .btn-handsfree {
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .btn-handsfree.on {
+      background: rgba(6, 182, 212, 0.16);
+      color: #67e8f9;
+      border-color: rgba(6, 182, 212, 0.5);
+      font-weight: 600;
+    }
+    .btn-interrupt {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.45);
+      font-weight: 600;
+    }
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .chat-box {
+      flex: 1;
+      overflow-y: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      padding: 10px 13px;
+      border-radius: 10px;
+      max-width: 85%;
+      line-height: 1.48;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #232f4b;
+      border: 1px solid #35476e;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      width: 100%;
+      max-width: 100%;
+    }
+    .msg.error {
+      align-self: flex-start;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+    .msg.system-note {
+      align-self: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      padding: 4px 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .badge {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fcd34d;
+    }
+    details.thought {
+      margin-bottom: 8px;
+      background: rgba(99, 102, 241, 0.08);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.84rem;
+      color: #c7d2fe;
+    }
+    details.thought summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    form.composer {
+      display: flex;
+      gap: 10px;
+    }
+    textarea {
+      flex: 1;
+      resize: none;
+      height: 52px;
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+    }
+    textarea:focus {
+      outline: 2px solid var(--accent);
+      border-color: transparent;
+    }
+    .btn-send {
+      background: var(--green);
+      color: #052e22;
+      font-weight: 700;
+      border-color: transparent;
+      min-width: 100px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>AI NIA · Local</h1>
+      <span id="statusPill" class="pill standby">
+        <span class="dot"></span>
+        <span id="statusText">Dormida (0 consumo)</span>
+      </span>
+    </div>
+    <div class="controls">
+      <select id="backendSelect" title="Backend del cerebro">
+        <option value="antigravity">Antigravity (AI Pro)</option>
+        <option value="ollama">Ollama (Local)</option>
+      </select>
+      <select id="modelSelect" title="Modelo u Orquestador">
+        <option value="">Por defecto (agy)</option>
+      </select>
+      <button id="wakeBtn" class="btn-wake" type="button" title="Atajo: Ctrl+Shift+N">
+        Llamar a Nia
+      </button>
+      <button id="powerBtn" class="btn-power-on" type="button">
+        Activar Nia
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="avatar-panel">
+      <div class="avatar-hud-top">
+        <span id="emotionBadge" class="emotion-badge">Expresión: neutral</span>
+        <div class="controls">
+          <select id="avatarSelect" title="Avatar VRM guardado">
+            <option value="">Avatar 3D base</option>
+          </select>
+          <select id="bgSelect" title="Fondo del visor">
+            <option value="dark">Oscuro</option>
+            <option value="studio">Estudio</option>
+            <option value="transparent">Transparente</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="avatarStage" class="avatar-stage" data-bg="dark"></div>
+
+      <div class="avatar-hud-bottom">
+        <span id="avatarStatus">Arrastra un archivo .vrm aquí o cárgalo</span>
+        <div>
+          <input id="vrmFileInput" type="file" accept=".vrm" hidden />
+          <button id="loadVrmBtn" class="btn-vrm" type="button">Cargar .vrm</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="chat-panel">
+      <div class="notice">
+        <span>
+          Modo bajo demanda: en <strong>Dormida</strong> consume 0 tokens.
+          Atajo: <code>Ctrl+Shift+N</code>.
+        </span>
+        <span id="wsState">WS: conectando...</span>
+      </div>
+
+      <div class="voice-bar">
+        <div class="voice-group">
+          <button id="pttBtn" class="btn-ptt" type="button" title="Pulsa para grabar y pulsa otra vez para enviar">
+            🎙️ Hablar
+          </button>
+          <button id="handsFreeBtn" class="btn-handsfree" type="button" title="Escucha local gratis (0 tokens hasta decir 'Nia')">
+            Manos libres ("Nia"): OFF
+          </button>
+          <button id="interruptBtn" class="btn-interrupt" type="button" title="Detener audio y turno actual (Barge-in)">
+            ⏹ Interrumpir
+          </button>
+        </div>
+        <div class="voice-group">
+          <label class="toggle-label">
+            <input id="ttsToggle" type="checkbox" checked />
+            Voz (TTS)
+          </label>
+          <select id="voiceSelect" title="Voz de salida (Edge-TTS gratis)">
+            <option value="es-PE-CamilaNeural">Camila (Perú)</option>
+          </select>
+          <span id="voiceInfo">STT: local gratis</span>
+        </div>
+      </div>
+
+      <div id="chatBox" class="chat-box"></div>
+
+      <form id="composer" class="composer">
+        <textarea id="promptInput" placeholder="Escribe o pulsa 🎙️ Hablar..."></textarea>
+        <button id="sendBtn" class="btn-send" type="submit">Enviar</button>
+      </form>
+    </section>
+  </main>
+
+  <script type="module">
+    import { NiaAvatarStage } from "/static/avatar.js";
+
+    const avatarStageEl = document.getElementById("avatarStage");
+    const avatarStatusEl = document.getElementById("avatarStatus");
+    const emotionBadgeEl = document.getElementById("emotionBadge");
+    const avatarSelect = document.getElementById("avatarSelect");
+    const bgSelect = document.getElementById("bgSelect");
+    const loadVrmBtn = document.getElementById("loadVrmBtn");
+    const vrmFileInput = document.getElementById("vrmFileInput");
+
+    const niaAvatar = new NiaAvatarStage(avatarStageEl, (msg) => {
+      avatarStatusEl.textContent = msg;
+    });
+    window.niaAvatar = niaAvatar;
+
+    async function refreshAvatarList(selectedName = "") {
+      try {
+        const res = await fetch("/api/avatar/list");
+        if (!res.ok) return;
+        const data = await res.json();
+        const avatars = data.avatars || [];
+        avatarSelect.innerHTML = '<option value="">Avatar 3D base</option>';
+        for (const item of avatars) {
+          const opt = document.createElement("option");
+          opt.value = item.url;
+          opt.textContent = item.name;
+          avatarSelect.appendChild(opt);
+        }
+        if (selectedName) {
+          const found = avatars.find(a => a.name === selectedName);
+          if (found) {
+            avatarSelect.value = found.url;
+            await niaAvatar.loadVRM(found.url, found.name);
+          }
+        } else if (avatars.length > 0 && !niaAvatar.currentVrm) {
+          avatarSelect.value = avatars[0].url;
+          await niaAvatar.loadVRM(avatars[0].url, avatars[0].name);
+        }
+      } catch (_) {}
+    }
+
+    async function handleVrmFile(file) {
+      if (!file || !file.name.toLowerCase().endsWith(".vrm")) {
+        avatarStatusEl.textContent = "Selecciona un archivo con extensión .vrm.";
+        return;
+      }
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/avatar/upload", { method: "POST", body: form });
+        if (res.ok) {
+          const data = await res.json();
+          await refreshAvatarList(data.name);
+          return;
+        }
+      } catch (_) {}
+      // Fallback directo en memoria del navegador
+      const objectUrl = URL.createObjectURL(file);
+      await niaAvatar.loadVRM(objectUrl, file.name);
+    }
+
+    loadVrmBtn.addEventListener("click", () => vrmFileInput.click());
+    vrmFileInput.addEventListener("change", () => {
+      const file = vrmFileInput.files?.[0];
+      if (file) handleVrmFile(file);
+    });
+    avatarSelect.addEventListener("change", () => {
+      if (avatarSelect.value) {
+        const label = avatarSelect.options[avatarSelect.selectedIndex]?.textContent || "";
+        niaAvatar.loadVRM(avatarSelect.value, label);
+      }
+    });
+    bgSelect.addEventListener("change", () => niaAvatar.setBackground(bgSelect.value));
+
+    avatarStageEl.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      avatarStageEl.classList.add("dragover");
+    });
+    avatarStageEl.addEventListener("dragleave", () => {
+      avatarStageEl.classList.remove("dragover");
+    });
+    avatarStageEl.addEventListener("drop", (e) => {
+      e.preventDefault();
+      avatarStageEl.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleVrmFile(file);
+    });
+
+    // UI y WebSocket principal
+    const statusPill = document.getElementById("statusPill");
+    const statusText = document.getElementById("statusText");
+    const backendSelect = document.getElementById("backendSelect");
+    const modelSelect = document.getElementById("modelSelect");
+    const wakeBtn = document.getElementById("wakeBtn");
+    const powerBtn = document.getElementById("powerBtn");
+    const wsState = document.getElementById("wsState");
+    const chatBox = document.getElementById("chatBox");
+    const composer = document.getElementById("composer");
+    const promptInput = document.getElementById("promptInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    const pttBtn = document.getElementById("pttBtn");
+    const handsFreeBtn = document.getElementById("handsFreeBtn");
+    const interruptBtn = document.getElementById("interruptBtn");
+    const ttsToggle = document.getElementById("ttsToggle");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const voiceInfo = document.getElementById("voiceInfo");
+
+    let ws = null;
+    let currentState = "standby";
+    let currentBackend = "antigravity";
+    let currentModel = "";
+    let currentAssistantEl = null;
+
+    const audioQueue = [];
+    let currentAudio = null;
+    let isPlayingAudio = false;
+
+    let pttRecorder = null;
+    let pttStream = null;
+    let pttChunks = [];
+    let isRecordingPtt = false;
+
+    let handsFreeEnabled = false;
+    let hfStream = null;
+    let hfAudioCtx = null;
+    let hfAnalyser = null;
+    let hfRaf = null;
+    let hfRecorder = null;
+    let hfChunks = [];
+    let hfSpeaking = false;
+    let hfLastVoiceTs = 0;
+
+    const STATE_LABELS = {
+      standby: "Dormida (0 consumo)",
+      activating: "Activando...",
+      active: "Activa",
+      listening: "Escuchando...",
+      thinking: "Pensando...",
+      speaking: "Hablando...",
+      deactivating: "Apagando..."
+    };
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = String(reader.result || "");
+          const idx = res.indexOf(",");
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function stopAllAudioPlayback() {
+      audioQueue.length = 0;
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.src = "";
+        currentAudio = null;
+      }
+      isPlayingAudio = false;
+    }
+
+    function playNextAudio() {
+      if (isPlayingAudio || audioQueue.length === 0) return;
+      const item = audioQueue.shift();
+      isPlayingAudio = true;
+      const audio = new Audio(`data:${item.mimeType};base64,${item.audioB64}`);
+      audio.crossOrigin = "anonymous";
+      niaAvatar.attachAudioElement(audio);
+      niaAvatar.setState("speaking");
+      currentAudio = audio;
+      audio.onended = () => {
+        currentAudio = null;
+        isPlayingAudio = false;
+        if (audioQueue.length === 0) {
+          niaAvatar.setState(currentState);
+        }
+        playNextAudio();
+      };
+      audio.onerror = () => {
+        currentAudio = null;
+        isPlayingAudio = false;
+        playNextAudio();
+      };
+      audio.play().catch(() => {
+        currentAudio = null;
+        isPlayingAudio = false;
+        playNextAudio();
+      });
+    }
+
+    async function loadModels() {
+      try {
+        const res = await fetch("/api/assistant/models");
+        if (!res.ok) return;
+        const data = await res.json();
+        modelSelect.innerHTML = "";
+        for (const item of data.models || []) {
+          const opt = document.createElement("option");
+          opt.value = item.id;
+          opt.textContent = item.label || item.id;
+          modelSelect.appendChild(opt);
+        }
+        currentModel = data.current_model || "";
+        modelSelect.value = currentModel;
+      } catch (_) {}
+    }
+
+    async function loadVoiceStatus() {
+      try {
+        const res = await fetch("/api/voice/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        ttsToggle.checked = Boolean(data.tts_enabled);
+        voiceSelect.innerHTML = "";
+        for (const v of data.available_voices || []) {
+          const opt = document.createElement("option");
+          opt.value = v.id;
+          opt.textContent = v.label || v.id;
+          voiceSelect.appendChild(opt);
+        }
+        if (data.tts_voice) {
+          voiceSelect.value = data.tts_voice;
+        }
+        voiceInfo.textContent = `STT: ${data.stt_engine} (${data.whisper_model})`;
+      } catch (_) {}
+    }
+
+    function applyState(state, backend, model) {
+      currentState = state || "standby";
+      const nextBackend = backend || backendSelect.value;
+      const backendChanged = nextBackend !== currentBackend;
+      currentBackend = nextBackend;
+      if (typeof model === "string") {
+        currentModel = model;
+      }
+
+      if (!isPlayingAudio) {
+        niaAvatar.setState(currentState);
+      }
+      if (currentState === "standby") {
+        niaAvatar.setEmotion("neutral");
+        emotionBadgeEl.textContent = "Expresión: neutral";
+      }
+
+      statusPill.className = `pill ${currentState}`;
+      const modelLabel = currentModel ? ` · ${currentModel}` : "";
+      statusText.textContent = `${STATE_LABELS[currentState] || currentState} · ${currentBackend}${modelLabel}`;
+      if ([...backendSelect.options].some(o => o.value === currentBackend)) {
+        backendSelect.value = currentBackend;
+      }
+      if ([...modelSelect.options].some(o => o.value === currentModel)) {
+        modelSelect.value = currentModel;
+      }
+      if (backendChanged) {
+        loadModels();
+      }
+
+      const isSleeping = currentState === "standby";
+      const isBusy = currentState === "activating" || currentState === "deactivating";
+      powerBtn.disabled = isBusy;
+      if (isSleeping) {
+        powerBtn.textContent = "Activar Nia";
+        powerBtn.className = "btn-power-on";
+      } else {
+        powerBtn.textContent = "Desactivar (0 consumo)";
+        powerBtn.className = "btn-power-off";
+      }
+      sendBtn.disabled = currentState === "thinking";
+    }
+
+    function appendUserMessage(text) {
+      const div = document.createElement("div");
+      div.className = "msg user";
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function appendSystemNote(text) {
+      const div = document.createElement("div");
+      div.className = "msg system-note";
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function ensureAssistantCard() {
+      if (currentAssistantEl) return currentAssistantEl;
+      const card = document.createElement("div");
+      card.className = "msg assistant";
+
+      const meta = document.createElement("div");
+      meta.className = "meta-row";
+      card.appendChild(meta);
+
+      const thoughtsWrap = document.createElement("div");
+      card.appendChild(thoughtsWrap);
+
+      const body = document.createElement("div");
+      body.className = "assistant-body";
+      card.appendChild(body);
+
+      chatBox.appendChild(card);
+      currentAssistantEl = { card, meta, thoughtsWrap, body, thoughtBody: null };
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return currentAssistantEl;
+    }
+
+    function appendError(message) {
+      const div = document.createElement("div");
+      div.className = "msg error";
+      div.textContent = message;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/assistant`);
+
+      ws.onopen = () => {
+        wsState.textContent = "WS: conectado";
+      };
+
+      ws.onclose = () => {
+        wsState.textContent = "WS: desconectado (reintentando...)";
+        setTimeout(connectWS, 2000);
+      };
+
+      ws.onmessage = (evt) => {
+        const msg = JSON.parse(evt.data);
+        switch (msg.type) {
+          case "assistant_state":
+            applyState(msg.state, msg.backend, msg.model);
+            break;
+          case "emotion":
+            niaAvatar.setEmotion(msg.name);
+            emotionBadgeEl.textContent = `Expresión: ${msg.name}`;
+            break;
+          case "transcript":
+            if (msg.accepted) {
+              appendUserMessage(`🎙️ ${msg.text}`);
+            } else if (msg.reason === "wake_word_not_detected" && msg.text) {
+              appendSystemNote(`Ignorado (sin palabra "Nia"): "${msg.text}"`);
+            }
+            break;
+          case "thought": {
+            const card = ensureAssistantCard();
+            if (!card.thoughtBody) {
+              const details = document.createElement("details");
+              details.className = "thought";
+              const summary = document.createElement("summary");
+              summary.textContent = "Razonamiento";
+              const content = document.createElement("div");
+              details.appendChild(summary);
+              details.appendChild(content);
+              card.thoughtsWrap.appendChild(details);
+              card.thoughtBody = content;
+            }
+            card.thoughtBody.textContent += msg.content;
+            chatBox.scrollTop = chatBox.scrollHeight;
+            break;
+          }
+          case "tool_call": {
+            const card = ensureAssistantCard();
+            const badge = document.createElement("span");
+            badge.className = "badge";
+            badge.textContent = `Herramienta: ${msg.name}`;
+            badge.title = JSON.stringify(msg.args || {});
+            card.meta.appendChild(badge);
+            chatBox.scrollTop = chatBox.scrollHeight;
+            break;
+          }
+          case "assistant_token": {
+            const card = ensureAssistantCard();
+            card.body.textContent += msg.delta;
+            chatBox.scrollTop = chatBox.scrollHeight;
+            break;
+          }
+          case "audio_chunk":
+            if (ttsToggle.checked && msg.audio_b64) {
+              audioQueue.push({
+                audioB64: msg.audio_b64,
+                mimeType: msg.mime_type || "audio/mpeg",
+                seq: msg.seq || 0
+              });
+              playNextAudio();
+            }
+            break;
+          case "interrupted":
+            stopAllAudioPlayback();
+            niaAvatar.setState(currentState);
+            currentAssistantEl = null;
+            appendSystemNote("Turno interrumpido (barge-in).");
+            break;
+          case "done":
+            currentAssistantEl = null;
+            break;
+          case "error":
+            currentAssistantEl = null;
+            appendError(msg.message);
+            break;
+        }
+      };
+    }
+
+    function sendJSON(payload) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+        return true;
+      }
+      appendError("WebSocket no conectado todavía.");
+      return false;
+    }
+
+    function triggerInterrupt() {
+      stopAllAudioPlayback();
+      niaAvatar.setState(currentState);
+      sendJSON({ type: "interrupt", reason: "barge_in" });
+    }
+
+    async function togglePttRecording() {
+      niaAvatar.resumeAudioContext();
+      if (!isRecordingPtt) {
+        if (isPlayingAudio || currentState === "speaking" || currentState === "thinking") {
+          triggerInterrupt();
+        }
+        try {
+          pttStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+            ? "audio/webm;codecs=opus"
+            : "audio/webm";
+          pttRecorder = new MediaRecorder(pttStream, { mimeType });
+          pttChunks = [];
+          pttRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) pttChunks.push(e.data);
+          };
+          pttRecorder.onstop = async () => {
+            const blob = new Blob(pttChunks, { type: mimeType });
+            if (pttStream) {
+              pttStream.getTracks().forEach(t => t.stop());
+              pttStream = null;
+            }
+            if (blob.size < 400) return;
+            const audioB64 = await blobToBase64(blob);
+            currentAssistantEl = null;
+            sendJSON({
+              type: "audio_input",
+              audio_b64: audioB64,
+              mime_type: mimeType,
+              mode: "ptt",
+              backend: backendSelect.value,
+              tts_enabled: ttsToggle.checked
+            });
+          };
+          pttRecorder.start();
+          isRecordingPtt = true;
+          pttBtn.textContent = "⏹ Enviar voz";
+          pttBtn.classList.add("recording");
+        } catch (err) {
+          appendError(`No se pudo acceder al micrófono: ${err.message}`);
+        }
+      } else {
+        isRecordingPtt = false;
+        pttBtn.textContent = "🎙️ Hablar";
+        pttBtn.classList.remove("recording");
+        if (pttRecorder && pttRecorder.state !== "inactive") {
+          pttRecorder.stop();
+        }
+      }
+    }
+
+    async function toggleHandsFree() {
+      niaAvatar.resumeAudioContext();
+      if (!handsFreeEnabled) {
+        try {
+          hfStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          hfAudioCtx = new AudioContext();
+          const source = hfAudioCtx.createMediaStreamSource(hfStream);
+          hfAnalyser = hfAudioCtx.createAnalyser();
+          hfAnalyser.fftSize = 1024;
+          source.connect(hfAnalyser);
+
+          const dataArr = new Uint8Array(hfAnalyser.fftSize);
+          const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+            ? "audio/webm;codecs=opus"
+            : "audio/webm";
+
+          const startSegment = () => {
+            if (hfRecorder && hfRecorder.state === "recording") return;
+            hfChunks = [];
+            hfRecorder = new MediaRecorder(hfStream, { mimeType });
+            hfRecorder.ondataavailable = (e) => {
+              if (e.data && e.data.size > 0) hfChunks.push(e.data);
+            };
+            hfRecorder.onstop = async () => {
+              const blob = new Blob(hfChunks, { type: mimeType });
+              if (blob.size < 1200) return;
+              const audioB64 = await blobToBase64(blob);
+              currentAssistantEl = null;
+              sendJSON({
+                type: "audio_input",
+                audio_b64: audioB64,
+                mime_type: mimeType,
+                mode: "wake",
+                backend: backendSelect.value,
+                tts_enabled: ttsToggle.checked
+              });
+            };
+            hfRecorder.start();
+          };
+
+          const loop = () => {
+            if (!handsFreeEnabled) return;
+            hfAnalyser.getByteTimeDomainData(dataArr);
+            let sum = 0;
+            for (let i = 0; i < dataArr.length; i++) {
+              const v = (dataArr[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / dataArr.length);
+            const now = performance.now();
+
+            if (rms > 0.032) {
+              hfLastVoiceTs = now;
+              if (!hfSpeaking) {
+                hfSpeaking = true;
+                if (isPlayingAudio) triggerInterrupt();
+                startSegment();
+              }
+            } else if (hfSpeaking && now - hfLastVoiceTs > 1100) {
+              hfSpeaking = false;
+              if (hfRecorder && hfRecorder.state === "recording") {
+                hfRecorder.stop();
+              }
+            }
+            hfRaf = requestAnimationFrame(loop);
+          };
+
+          handsFreeEnabled = true;
+          handsFreeBtn.textContent = 'Manos libres ("Nia"): ON';
+          handsFreeBtn.classList.add("on");
+          loop();
+        } catch (err) {
+          appendError(`Error activando Manos Libres: ${err.message}`);
+        }
+      } else {
+        handsFreeEnabled = false;
+        hfSpeaking = false;
+        handsFreeBtn.textContent = 'Manos libres ("Nia"): OFF';
+        handsFreeBtn.classList.remove("on");
+        if (hfRaf) cancelAnimationFrame(hfRaf);
+        if (hfRecorder && hfRecorder.state === "recording") hfRecorder.stop();
+        if (hfStream) hfStream.getTracks().forEach(t => t.stop());
+        if (hfAudioCtx) hfAudioCtx.close();
+        hfStream = null;
+        hfAudioCtx = null;
+      }
+    }
+
+    wakeBtn.addEventListener("click", () => {
+      niaAvatar.resumeAudioContext();
+      if (currentState === "standby") {
+        sendJSON({ type: "activate", backend: backendSelect.value });
+      }
+      promptInput.focus();
+    });
+
+    powerBtn.addEventListener("click", () => {
+      niaAvatar.resumeAudioContext();
+      if (currentState === "standby") {
+        sendJSON({ type: "activate", backend: backendSelect.value });
+      } else {
+        stopAllAudioPlayback();
+        sendJSON({ type: "deactivate", reason: "ui_power_toggle" });
+      }
+    });
+
+    pttBtn.addEventListener("click", togglePttRecording);
+    handsFreeBtn.addEventListener("click", toggleHandsFree);
+    interruptBtn.addEventListener("click", triggerInterrupt);
+
+    ttsToggle.addEventListener("change", () => {
+      if (!ttsToggle.checked) stopAllAudioPlayback();
+      sendJSON({ type: "voice_config", tts_enabled: ttsToggle.checked });
+    });
+
+    voiceSelect.addEventListener("change", () => {
+      sendJSON({ type: "voice_config", tts_voice: voiceSelect.value });
+    });
+
+    backendSelect.addEventListener("change", () => {
+      sendJSON({ type: "switch_backend", backend: backendSelect.value });
+    });
+
+    modelSelect.addEventListener("change", () => {
+      sendJSON({ type: "switch_model", model: modelSelect.value });
+    });
+
+    composer.addEventListener("submit", (e) => {
+      e.preventDefault();
+      niaAvatar.resumeAudioContext();
+      const text = promptInput.value.trim();
+      if (!text) return;
+      stopAllAudioPlayback();
+      appendUserMessage(text);
+      promptInput.value = "";
+      currentAssistantEl = null;
+      sendJSON({ type: "user_message", text, backend: backendSelect.value });
+    });
+
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        composer.requestSubmit();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        wakeBtn.click();
+      }
+    });
+
+    refreshAvatarList();
+    loadModels();
+    loadVoiceStatus();
+    connectWS();
+  </script>
+</body>
+</html>
