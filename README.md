@@ -1,6 +1,6 @@
 # AI NIA — Asistente Personal Local
 
-Orquestador local en **FastAPI + WebSockets** con **0 consumo en Standby**, conectado a tu cuenta de **Antigravity CLI (`agy`)** (sin API keys) o a **Ollama** local, con pipeline de voz gratuito, avatar **3D VRM** estilo Open Amica y control seguro del PC mediante **MCP (`pc_world_mcp`)**.
+Orquestador local en **FastAPI + WebSockets** con **0 consumo en Standby**, conectado a tu cuenta de **Antigravity CLI (`agy`)** (sin API keys) o a **Ollama** local, con pipeline de voz gratuito, avatar **3D VRM** con control seguro del PC mediante **MCP (`pc_world_mcp`)**.
 
 ## Funcionalidades implementadas
 
